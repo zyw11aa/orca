@@ -11,7 +11,13 @@ const CONFLICT =
 const CONFLICT_EXIT = 3
 
 // agy inside WSL always uses its file store (it detects WSL like isAntigravityFileStorageHost).
-const FILE = '"$HOME/.gemini/antigravity-cli/antigravity-oauth-token"'
+// agy 1.5.30+ stores unified logins in `antigravity-oauth-token-unified`; earlier versions use `antigravity-oauth-token`.
+const RESOLVE_FILE = `
+f="$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+if [ ! -e "$f" ] && [ ! -L "$f" ] && { [ -e "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || [ -L "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ]; }; then
+  f="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+fi
+`
 
 // Why: a guest killed between moving the login aside and linking the new one leaves no live
 // login; put the aside copy back first. Stale temp files from killed runs are dropped too.
@@ -26,7 +32,7 @@ find "\${f%/*}" -maxdepth 1 -type f -name '.antigravity-oauth-token.?*' ! -name 
 
 // Same safety bar as the host file reader: a private regular file no larger than 64 KiB.
 const READ_SCRIPT = `
-f=${FILE}
+${RESOLVE_FILE}
 ${HEAL}
 if [ -L "$f" ]; then echo unsafe; exit 0; fi
 if [ ! -e "$f" ]; then echo missing; exit 0; fi
@@ -42,7 +48,7 @@ printf 'present:%s\\n' "$encoded" | tr -d '\\n'
 // $1 is the sha256 of the login the switch read (- when none existed); $2 is the new login's.
 const WRITE_SCRIPT = `
 set -eu
-f=${FILE}
+${RESOLVE_FILE}
 digest() { sha256sum < "$1" | cut -d ' ' -f 1; }
 ${HEAL}
 current=-

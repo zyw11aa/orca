@@ -20,6 +20,7 @@ import {
   waitForAntigravityCredentialSwitchSettlement
 } from './native-file-credential-switch-wait'
 import { reconcileAbandonedAntigravityCredentialSwitch } from './native-file-credentials'
+import { AGY_TOKEN_FILES } from './agy-token-files'
 
 // A crashed host's stdio child can briefly outlive it while its supervisor drains.
 const CRASH_GRACE_MS = 5 * 60_000
@@ -122,20 +123,20 @@ export async function agyDiscoveryHomeArgs(
     }
     await copyFile(join(from, 'settings.json'), join(target, 'settings.json')).catch(ignoreMissing)
     await shareAntigravityInstallationId(from, target)
-    const tokenSource = join(from, 'antigravity-oauth-token')
-    await copyFile(tokenSource, join(target, 'antigravity-oauth-token')).catch(async (error) => {
-      if (isMissing(error) && appData === 'antigravity-cli' && process.platform !== 'win32') {
-        const settlement = await waitForAntigravityCredentialSwitchSettlement(tokenSource)
-        if (settlement === 'pending') {
-          const recovery = await reconcileAbandonedAntigravityCredentialSwitch(tokenSource)
-          if (recovery.status !== 'reconciled') {
+    for (const tokenFileName of AGY_TOKEN_FILES) {
+      const tokenSource = join(from, tokenFileName)
+      await copyFile(tokenSource, join(target, tokenFileName)).catch(async (error) => {
+        if (isMissing(error) && appData === 'antigravity-cli' && process.platform !== 'win32') {
+          const settlement = await waitForAntigravityCredentialSwitchSettlement(tokenSource)
+          if (settlement === 'pending') {
+            const recovery = await reconcileAbandonedAntigravityCredentialSwitch(tokenSource)
+            if (recovery.status !== 'reconciled') {
+              throw new Error('Antigravity is switching accounts; try again in a moment.')
+            }
+          } else if (settlement !== 'settled') {
             throw new Error('Antigravity is switching accounts; try again in a moment.')
           }
-        } else if (settlement !== 'settled') {
-          throw new Error('Antigravity is switching accounts; try again in a moment.')
-        }
-        await copyFile(tokenSource, join(target, 'antigravity-oauth-token')).catch(
-          async (retryError) => {
+          await copyFile(tokenSource, join(target, tokenFileName)).catch(async (retryError) => {
             if (
               isMissing(retryError) &&
               (await hasCrossProcessAntigravityCredentialSwitch(tokenSource))
@@ -143,12 +144,12 @@ export async function agyDiscoveryHomeArgs(
               throw new Error('Antigravity is switching accounts; try again in a moment.')
             }
             ignoreMissing(retryError)
-          }
-        )
-        return
-      }
-      ignoreMissing(error)
-    })
+          })
+          return
+        }
+        ignoreMissing(error)
+      })
+    }
     // Copy gateway config for personal homes (defaulting to ~/.gemini unless callers explicitly opt in/out).
     const includeGateway = options?.includeUserGatewayConfig ?? basename(sourceHome) === '.gemini'
     if (includeGateway) {

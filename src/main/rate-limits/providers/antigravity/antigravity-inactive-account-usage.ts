@@ -26,7 +26,10 @@ import {
 export const ANTIGRAVITY_MIN_INACTIVE_USAGE_VERSION = '1.5.16'
 const ANTIGRAVITY_INACTIVE_USAGE_DIR = 'antigravity-usage'
 const ANTIGRAVITY_CLI_DATA_SUBPATH = ['.gemini', 'antigravity-cli'] as const
-const ANTIGRAVITY_TOKEN_FILE = 'antigravity-oauth-token'
+const ANTIGRAVITY_TOKEN_FILES = [
+  'antigravity-oauth-token-unified',
+  'antigravity-oauth-token'
+] as const
 const ANTIGRAVITY_INSTALLATION_ID_FILE = 'installation_id'
 const MAX_INSTALLATION_ID_BYTES = 4096
 const MAX_REFRESHED_TOKEN_BYTES = 64 * 1024
@@ -183,14 +186,16 @@ export async function fetchInactiveAntigravityAccountUsage(
   const dirName = `${safeId}-${randomUUID()}`
   const privateHome = join(root, dirName)
   const cliDir = join(privateHome, ...ANTIGRAVITY_CLI_DATA_SUBPATH)
-  const tokenPath = join(cliDir, ANTIGRAVITY_TOKEN_FILE)
+  const tokenPaths = ANTIGRAVITY_TOKEN_FILES.map((name) => join(cliDir, name))
   activeInactiveAntigravityHomeNames.add(dirName)
 
   try {
     await mkdir(cliDir, { recursive: true, mode: 0o700 })
     await chmod(privateHome, 0o700)
-    await writeFile(tokenPath, account.credentials, { mode: 0o600 })
-    await chmod(tokenPath, 0o600)
+    for (const tokenPath of tokenPaths) {
+      await writeFile(tokenPath, account.credentials, { mode: 0o600 })
+      await chmod(tokenPath, 0o600)
+    }
     const hasInstallationId = await copyInstallationId(runner.homePath, cliDir)
 
     if (!hasInstallationId || options.signal?.aborted) {
@@ -203,7 +208,13 @@ export async function fetchInactiveAntigravityAccountUsage(
       env: privateEnv,
       cwd: privateHome
     })
-    const refreshedCredentials = await readRefreshedTokenFile(tokenPath, account.credentials)
+    let refreshedCredentials: string | null = null
+    for (const tokenPath of tokenPaths) {
+      refreshedCredentials = await readRefreshedTokenFile(tokenPath, account.credentials)
+      if (refreshedCredentials) {
+        break
+      }
+    }
 
     const reading = parseAntigravityUsageStdout(result.stdout)
     // Check valid reading before model-turn evidence so a billed turn latches unsupported immediately.

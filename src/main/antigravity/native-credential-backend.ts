@@ -23,6 +23,7 @@ import {
   isAntigravityFileStorageHost
 } from './native-file-credentials'
 import { markPublishedError } from './native-file-credential-stage'
+import { AGY_LEGACY_TOKEN_FILE, AGY_UNIFIED_TOKEN_FILE, agyTokenFileExists } from './agy-token-files'
 export {
   createAntigravityFileCredentialBackend,
   isAntigravityFileStorageHost
@@ -84,7 +85,19 @@ export function createAntigravityHostCredentialBackend(home: string): Antigravit
     return createAntigravityWindowsCredentialBackend(getAntigravityWindowsHome(process.env))
   }
   const root = join(home, '.gemini', 'antigravity-cli')
-  const file = createAntigravityFileCredentialBackend(join(root, 'antigravity-oauth-token'))
+  const unifiedPath = join(root, AGY_UNIFIED_TOKEN_FILE)
+  const legacyPath = join(root, AGY_LEGACY_TOKEN_FILE)
+  const unifiedFile = createAntigravityFileCredentialBackend(unifiedPath)
+  const legacyFile = createAntigravityFileCredentialBackend(legacyPath)
+  const file: AntigravityCredentialBackend = {
+    async read(signal) {
+      return (await unifiedFile.read(signal)) ?? (await legacyFile.read(signal))
+    },
+    async write(contents, expected, beforeWrite) {
+      const target = (await agyTokenFileExists(unifiedPath)) ? unifiedFile : legacyFile
+      await target.write(contents, expected, beforeWrite)
+    }
+  }
   if (
     isAntigravityFileStorageHost(process.env) ||
     (process.platform === 'linux' && isAntigravityContainerOrWslHost())

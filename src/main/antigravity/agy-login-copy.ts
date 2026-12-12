@@ -15,8 +15,10 @@ import {
 } from './native-file-credential-switch-wait'
 import { reconcileAbandonedAntigravityCredentialSwitch } from './native-file-credentials'
 
-const TOKEN_FILE = 'antigravity-oauth-token'
-const TEMP = new RegExp(`^${TOKEN_FILE}\\..+\\.tmp$`)
+import {
+  AGY_TOKEN_FILES,
+  AGY_TOKEN_TEMP_PATTERN
+} from './agy-token-files'
 
 /** agy's login when it is whole: a file mid-rewrite (agy truncates, then writes) reads as empty or
  *  cut short, and must not replace a good copy. */
@@ -37,15 +39,15 @@ async function sweepTemps(folder: string): Promise<void> {
   const names = await readdir(folder).catch(() => [])
   await Promise.all(
     names
-      .filter((name) => TEMP.test(name))
+      .filter((name) => AGY_TOKEN_TEMP_PATTERN.test(name))
       .map((name) => rm(join(folder, name), { force: true, maxRetries: 3 }))
   )
 }
 
-/** Removes any copied agy login file and its staging temps from an app-data folder. */
+/** Removes any copied agy login files and their staging temps from an app-data folder. */
 export async function removeAgyLoginFromAppDataDir(folder: string): Promise<void> {
   await Promise.all([
-    rm(join(folder, TOKEN_FILE), { force: true, maxRetries: 3 }),
+    ...AGY_TOKEN_FILES.map((name) => rm(join(folder, name), { force: true, maxRetries: 3 })),
     sweepTemps(folder)
   ])
 }
@@ -63,18 +65,17 @@ export function copyAgyLoginIntoOrcaHome(
   return copyAgyLoginIntoAppDataDir(join(chatHome, ANTIGRAVITY_ACP_HOME), userHome, google)
 }
 
-/** Keeps an app-data folder holding a private copy of agy's own login file for a Google method. */
-export async function copyAgyLoginIntoAppDataDir(
+async function syncSingleAgyLoginFile(
   folder: string,
   userHome: string,
-  google: boolean
+  google: boolean,
+  tokenFileName: string
 ): Promise<boolean | 'pending'> {
-  const file = join(folder, TOKEN_FILE)
-  const target = join(userHome, '.gemini', 'antigravity-cli', TOKEN_FILE)
+  const file = join(folder, tokenFileName)
+  const target = join(userHome, '.gemini', 'antigravity-cli', tokenFileName)
   let recoveredFromSwitch = false
   let staleCopyNeedsReplacement = false
   try {
-    await sweepTemps(folder)
     const entry = await lstat(file).catch(() => null)
     const readTarget = () =>
       readFile(target).catch((error: NodeJS.ErrnoException) => {
@@ -136,4 +137,24 @@ export async function copyAgyLoginIntoAppDataDir(
     console.warn("[antigravity] agy's login not copied into the chat home:", error)
     return recoveredFromSwitch || staleCopyNeedsReplacement ? 'pending' : false
   }
+}
+
+/** Keeps an app-data folder holding private copies of agy's login files for a Google method. */
+export async function copyAgyLoginIntoAppDataDir(
+  folder: string,
+  userHome: string,
+  google: boolean
+): Promise<boolean | 'pending'> {
+  await sweepTemps(folder)
+  let ok = true
+  for (const tokenFileName of AGY_TOKEN_FILES) {
+    const result = await syncSingleAgyLoginFile(folder, userHome, google, tokenFileName)
+    if (result === 'pending') {
+      return 'pending'
+    }
+    if (!result) {
+      ok = false
+    }
+  }
+  return ok
 }

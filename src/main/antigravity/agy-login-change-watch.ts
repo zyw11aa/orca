@@ -13,6 +13,7 @@ import {
   type AgyLoginStore,
   type AgyLoginStoreSnapshot
 } from './agy-login-store-snapshot'
+import { AGY_LEGACY_TOKEN_FILE, AGY_TOKEN_FILES } from './agy-token-files'
 
 const SETTLE_MS = 500
 const REWATCH_MS = 1000
@@ -105,7 +106,12 @@ async function publishChanges(): Promise<void> {
     const last = seen.get(store.dir)
     // A read within agy's write second can't rule out a second write that kept the attributes,
     // so it, and the read after it, count as changes.
-    if (next.uncertain || last?.uncertain || last?.contents !== next.contents) {
+    if (
+      next.uncertain ||
+      last?.uncertain ||
+      last?.contents !== next.contents ||
+      last?.grantId !== next.grantId
+    ) {
       moved = true
     }
     seen.set(store.dir, next)
@@ -225,7 +231,12 @@ function watchFolder(
         moveOn()
         return
       }
-      const toStore = !name || name.toString() === next
+      const entryName = name ? name.toString() : null
+      const toStore =
+        !entryName ||
+        (target === dir && file === AGY_LEGACY_TOKEN_FILE
+          ? (AGY_TOKEN_FILES as readonly string[]).includes(entryName)
+          : entryName === next)
       if (toStore) {
         if (target === dir) {
           changed(store)

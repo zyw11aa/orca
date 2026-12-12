@@ -18,6 +18,7 @@ import {
   readAntigravityLinuxCredential
 } from './native-linux-credentials'
 import { hasAntigravityWindowsCredential } from './native-windows-credentials'
+import { AGY_TOKEN_FILES } from './agy-token-files'
 
 /** `locked`: the keyring can't be read without unlocking it, or Orca can't tell, so asking agy
  *  could prompt. `keyring-tool-missing`: Linux Secret Service is unlocked, `secret-tool` is absent,
@@ -57,29 +58,38 @@ export async function agyCredentialPresence(
   if (trustKeyringFallbackMarker && keyringFallback) {
     return 'present'
   }
-  const tokenPath = join(homePath, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+  const cliDir = join(homePath, '.gemini', 'antigravity-cli')
+  const tokenPaths = AGY_TOKEN_FILES.map((name) => join(cliDir, name))
   const tokenFile = async (): Promise<AgyCredentialPresence> => {
-    if (await exists(tokenPath)) {
-      return 'present'
+    for (const tokenPath of tokenPaths) {
+      if (await exists(tokenPath)) {
+        return 'present'
+      }
     }
     if (process.platform === 'win32') {
       return 'absent'
     }
-    const settlement = await waitForAntigravityCredentialSwitchSettlement(tokenPath, signal)
-    if (settlement === 'pending') {
-      const recovery = await reconcileAbandonedAntigravityCredentialSwitch(tokenPath)
-      if (recovery.status !== 'reconciled' || signal?.aborted) {
-        return 'locked'
+    let locked = false
+    for (const tokenPath of tokenPaths) {
+      const settlement = await waitForAntigravityCredentialSwitchSettlement(tokenPath, signal)
+      if (settlement === 'pending') {
+        const recovery = await reconcileAbandonedAntigravityCredentialSwitch(tokenPath)
+        if (recovery.status !== 'reconciled' || signal?.aborted) {
+          locked = true
+          continue
+        }
+      } else if (settlement !== 'settled') {
+        locked = true
+        continue
       }
-    } else if (settlement !== 'settled') {
-      return 'locked'
+      if (await exists(tokenPath)) {
+        return 'present'
+      }
+      if (await hasCrossProcessAntigravityCredentialSwitch(tokenPath, signal)) {
+        locked = true
+      }
     }
-    if (await exists(tokenPath)) {
-      return 'present'
-    }
-    return (await hasCrossProcessAntigravityCredentialSwitch(tokenPath, signal))
-      ? 'locked'
-      : 'absent'
+    return locked ? 'locked' : 'absent'
   }
   // Windows environment names are case-insensitive.
   const env =

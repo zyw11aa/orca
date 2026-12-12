@@ -22,9 +22,9 @@ const MISSING_KEYRING_TOOL_REASON =
 // At least 8s so wsl-runner gives the login-env probe its full 4s budget (matching `agy -p /usage`).
 const WSL_CREDENTIAL_CHECK_TIMEOUT_MS = 8_000
 
-// agy inside WSL always uses its file store; verify the token file exists before spawning `agy -p /usage`.
+// agy inside WSL always uses its file store; verify either unified or legacy token file exists before spawning `agy -p /usage`.
 const WSL_CREDENTIAL_CHECK_SCRIPT =
-  'test -e "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"'
+  'test -e "$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified" || test -e "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"'
 
 export type AntigravityCredentialPresenceCheck = (options: {
   homePath: string

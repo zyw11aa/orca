@@ -20,6 +20,7 @@ import { lastAntigravityAgySignedOut, noteAgyLoginChanged } from './antigravity-
 import { antigravityChatSignIn } from './antigravity-chat-account'
 import { forgetAntigravityHostAcpChecks } from './antigravity-host-acp'
 import { agentModelCatalogStore } from '../native-chat/agent-model-catalog/agent-model-catalog-store'
+import { AGY_LEGACY_TOKEN_FILE, AGY_TOKEN_FILES } from './agy-token-files'
 
 const UNSETTLED_MS = 1000
 
@@ -115,8 +116,10 @@ export async function readAgyLoginStoreSnapshot(
       uncertain: !revision.settled && revision.stableFrom - Date.now() <= UNSETTLED_MS
     }
   }
-  const path = join(store.dir, store.file)
-  const readLive = async (): Promise<AgyLoginStoreSnapshot | null> => {
+  const candidateFiles =
+    store.file === AGY_LEGACY_TOKEN_FILE ? AGY_TOKEN_FILES : ([store.file] as const)
+  const readSingleFile = async (fileName: string): Promise<AgyLoginStoreSnapshot | null> => {
+    const path = join(store.dir, fileName)
     const file = await stat(path).catch(() => null)
     if (!file) {
       return null
@@ -136,21 +139,35 @@ export async function readAgyLoginStoreSnapshot(
       ? { contents: 'unreadable', grantId: null, readable: false, uncertain: false }
       : { contents, grantId, readable: true, uncertain: false }
   }
+  const readLive = async (): Promise<AgyLoginStoreSnapshot | null> => {
+    for (const fileName of candidateFiles) {
+      const snapshot = await readSingleFile(fileName)
+      if (snapshot) {
+        return snapshot
+      }
+    }
+    return null
+  }
   const initial = await readLive()
   if (initial || process.platform === 'win32') {
     return initial ?? { contents: 'none', grantId: null, readable: true, uncertain: false }
   }
-  const settlement = await waitForAntigravityCredentialSwitchSettlement(path, options?.signal)
-  if (settlement === 'aborted' || settlement === 'conflict') {
-    return { contents: 'unreadable', grantId: null, readable: false, uncertain: false }
-  }
-  if (settlement === 'pending') {
-    return {
-      contents: 'unreadable',
-      grantId: null,
-      readable: false,
-      uncertain: false,
-      pending: true
+  for (const fileName of candidateFiles) {
+    const settlement = await waitForAntigravityCredentialSwitchSettlement(
+      join(store.dir, fileName),
+      options?.signal
+    )
+    if (settlement === 'aborted' || settlement === 'conflict') {
+      return { contents: 'unreadable', grantId: null, readable: false, uncertain: false }
+    }
+    if (settlement === 'pending') {
+      return {
+        contents: 'unreadable',
+        grantId: null,
+        readable: false,
+        uncertain: false,
+        pending: true
+      }
     }
   }
   return (await readLive()) ?? { contents: 'none', grantId: null, readable: true, uncertain: false }
