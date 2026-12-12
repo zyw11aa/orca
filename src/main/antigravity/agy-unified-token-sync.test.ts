@@ -7,7 +7,7 @@ import { agyCredentialPresence } from './agy-credential-presence'
 import { agyDiscoveryHomeArgs } from './agy-discovery-home'
 import { copyAgyLoginIntoAppDataDir, removeAgyLoginFromAppDataDir } from './agy-login-copy'
 import { agyLoginStores, readAgyLoginStoreSnapshot } from './agy-login-store-snapshot'
-import { AGY_UNIFIED_TOKEN_FILE } from './agy-token-files'
+import { AGY_UNIFIED_SESSION_MARKER_FILE, AGY_UNIFIED_TOKEN_FILE } from './agy-token-files'
 
 const UNIFIED_TOKEN = JSON.stringify({
   token: {
@@ -40,12 +40,15 @@ describe('agy 1.5.30+ unified file-backed OAuth token support', () => {
     const cliDir = join(userHome, '.gemini', 'antigravity-cli')
     await mkdir(cliDir, { recursive: true })
     await writeFile(join(cliDir, AGY_UNIFIED_TOKEN_FILE), UNIFIED_TOKEN, { mode: 0o600 })
+    await writeFile(join(cliDir, AGY_UNIFIED_SESSION_MARKER_FILE), '', { mode: 0o600 })
 
     expect(await copyAgyLoginIntoAppDataDir(slotDir, userHome, true)).toBe(true)
     expect(readFileSync(join(slotDir, AGY_UNIFIED_TOKEN_FILE), 'utf8')).toBe(UNIFIED_TOKEN)
+    expect(existsSync(join(slotDir, AGY_UNIFIED_SESSION_MARKER_FILE))).toBe(true)
 
     await removeAgyLoginFromAppDataDir(slotDir)
     expect(existsSync(join(slotDir, AGY_UNIFIED_TOKEN_FILE))).toBe(false)
+    expect(existsSync(join(slotDir, AGY_UNIFIED_SESSION_MARKER_FILE))).toBe(false)
   })
 
   it('copies antigravity-oauth-token-unified into discovery homes', async () => {
@@ -55,10 +58,14 @@ describe('agy 1.5.30+ unified file-backed OAuth token support', () => {
     const cliDir = join(geminiDir, 'antigravity-cli')
     await mkdir(cliDir, { recursive: true })
     await writeFile(join(cliDir, AGY_UNIFIED_TOKEN_FILE), UNIFIED_TOKEN, { mode: 0o600 })
+    await writeFile(join(cliDir, AGY_UNIFIED_SESSION_MARKER_FILE), '', { mode: 0o600 })
 
     await agyDiscoveryHomeArgs(discoveryDir, geminiDir)
     const copied = join(discoveryDir, 'agy-home', 'antigravity-cli', AGY_UNIFIED_TOKEN_FILE)
     expect(readFileSync(copied, 'utf8')).toBe(UNIFIED_TOKEN)
+    expect(
+      existsSync(join(discoveryDir, 'agy-home', 'antigravity-cli', AGY_UNIFIED_SESSION_MARKER_FILE))
+    ).toBe(true)
   })
 
   it('detects credential presence and login snapshot from antigravity-oauth-token-unified', async () => {

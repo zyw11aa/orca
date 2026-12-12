@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 export const AGY_LEGACY_TOKEN_FILE = 'antigravity-oauth-token'
 export const AGY_UNIFIED_TOKEN_FILE = 'antigravity-oauth-token-unified'
+export const AGY_UNIFIED_SESSION_MARKER_FILE = 'antigravity-oauth-token-unified-session'
 
 /** Ordered by preference: unified token (agy 1.5.30+) first, then legacy token. */
 export const AGY_TOKEN_FILES = [AGY_UNIFIED_TOKEN_FILE, AGY_LEGACY_TOKEN_FILE] as const

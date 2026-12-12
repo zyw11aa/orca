@@ -17,7 +17,8 @@ import { reconcileAbandonedAntigravityCredentialSwitch } from './native-file-cre
 
 import {
   AGY_TOKEN_FILES,
-  AGY_TOKEN_TEMP_PATTERN
+  AGY_TOKEN_TEMP_PATTERN,
+  AGY_UNIFIED_SESSION_MARKER_FILE
 } from './agy-token-files'
 
 /** agy's login when it is whole: a file mid-rewrite (agy truncates, then writes) reads as empty or
@@ -48,6 +49,7 @@ async function sweepTemps(folder: string): Promise<void> {
 export async function removeAgyLoginFromAppDataDir(folder: string): Promise<void> {
   await Promise.all([
     ...AGY_TOKEN_FILES.map((name) => rm(join(folder, name), { force: true, maxRetries: 3 })),
+    rm(join(folder, AGY_UNIFIED_SESSION_MARKER_FILE), { force: true, maxRetries: 3 }),
     sweepTemps(folder)
   ])
 }
@@ -139,6 +141,28 @@ async function syncSingleAgyLoginFile(
   }
 }
 
+async function syncUnifiedSessionMarker(
+  folder: string,
+  userHome: string,
+  google: boolean
+): Promise<void> {
+  const dest = join(folder, AGY_UNIFIED_SESSION_MARKER_FILE)
+  const src = join(userHome, '.gemini', 'antigravity-cli', AGY_UNIFIED_SESSION_MARKER_FILE)
+  if (!google) {
+    await rm(dest, { force: true })
+    return
+  }
+  const contents = await readFile(src).catch((error: NodeJS.ErrnoException) =>
+    error.code === 'ENOENT' ? null : Promise.reject(error)
+  )
+  if (contents === null) {
+    await rm(dest, { force: true })
+    return
+  }
+  await writeFile(dest, contents, { mode: 0o600 })
+  await chmod(dest, 0o600)
+}
+
 /** Keeps an app-data folder holding private copies of agy's login files for a Google method. */
 export async function copyAgyLoginIntoAppDataDir(
   folder: string,
@@ -156,5 +180,8 @@ export async function copyAgyLoginIntoAppDataDir(
       ok = false
     }
   }
+  await syncUnifiedSessionMarker(folder, userHome, google).catch((error: unknown) => {
+    console.warn("[antigravity] agy's unified session marker not copied:", error)
+  })
   return ok
 }
